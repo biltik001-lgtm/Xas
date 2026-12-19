@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Мастерская обоев</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0e1120">
+<link rel="icon" href="icon-192.png">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f4f5fa;--fg:#161a2b;--card:#fff;--line:#d9dcea;--acc:#5b5bd6;--onacc:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1120;--fg:#eef0fb;--card:#181c33;--line:#2c3252;--acc:#8b8bff;--onacc:#0e1120}}
+:root[data-theme="dark"]{--bg:#0e1120;--fg:#eef0fb;--card:#181c33;--line:#2c3252;--acc:#8b8bff;--onacc:#0e1120}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:520px;margin:0 auto;padding:12px 14px 40px}
+.stage{display:flex;justify-content:center}
+canvas{display:block;height:auto;width:auto;max-width:100%;max-height:56vh;border-radius:16px;background:#000}
+h2{font-size:1rem;margin:22px 0 8px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+button,.btn{font:inherit;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 14px;cursor:pointer;display:inline-block}
+button.on,.pri{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
+button:disabled{opacity:.5}
+.sl{display:grid;grid-template-columns:120px 1fr;gap:8px;align-items:center;margin:6px 0}
+.sl input{width:100%}
+#msg{margin-top:10px;font-size:.92rem}
+#out{width:100%;max-width:240px;border-radius:12px;margin-top:10px;display:block}
+small{display:block;opacity:.7;margin-top:6px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="sh" color-interpolation-filters="sRGB"><feConvolveMatrix id="km" order="3" kernelMatrix="0 0 0 0 1 0 0 0 0" preserveAlpha="true"/></filter></svg>
+<main>
+<div class="stage"><canvas id="cv" width="720" height="1280"></canvas></div>
+
+<h2>1. Видео или картинка</h2>
+<label class="btn pri">Выбрать видео или картинку<input id="src" type="file" accept="video/*,image/*" hidden></label>
+<div id="enh"></div>
+<small>Улучшение: цвет, контраст и резкость. Это не нейросеть, разрешение видео оно не увеличивает.</small>
+
+<h2>2. Эффекты</h2>
+<div class="row">
+  <button data-f="none">Без эффекта</button>
+  <button data-f="snow" class="on">Снег</button>
+  <button data-f="rain">Дождь</button>
+</div>
+<div class="sl"><span>Количество</span><input id="am" type="range" min="10" max="100" value="60"></div>
+<div class="sl"><span>Размер</span><input id="sz" type="range" min="50" max="200" value="100"></div>
+<div class="sl"><span>Ветер ← →</span><input id="wd" type="range" min="-100" max="100" value="0"></div>
+<div class="sl"><span>Скорость <b id="spv">1x</b></span><input id="sp" type="range" min="50" max="200" step="5" value="100"></div>
+<div id="pimg" style="margin-top:10px">
+  <div class="row"><label class="btn"><span id="pil">Своя картинка вместо снежинок</span><input id="pi" type="file" accept="image/*" hidden></label><button id="pix">Вернуть обычные</button></div>
+  <small>Картинка заменит снежинки или капли. Лучше PNG с прозрачным фоном.</small>
+</div>
+
+<h2>3. Фото сверху</h2>
+<div class="row">
+  <label class="btn">Выбрать фото<input id="ph" type="file" accept="image/*" hidden></label>
+  <button id="phx">Убрать фото</button>
+</div>
+<div id="phs"></div>
+
+<h2>4. Записать обои</h2>
+<div class="row">
+  <button id="r10" class="pri">Записать 10 с</button>
+  <button id="r20">Записать 20 с</button>
+</div>
+<div id="msg"></div>
+<video id="out" controls loop muted playsinline hidden></video>
+<div class="row" style="margin-top:10px"><button id="sv" class="pri" hidden>Сохранить</button><button id="fr">Сохранить кадр картинкой</button></div>
+</main>
+
+<script>
+const q=i=>document.getElementById(i),cv=q('cv'),c=cv.getContext('2d'),W=cv.width,H=cv.height;
+const V=document.createElement('video');V.muted=true;V.loop=true;V.playsInline=true;
+let base=null,cur=null,bm=null,ph=null,fx='snow',P=[],S=[],lt=0,imgs={snow:null,rain:null},blob=null,ext='mp4',dl=null;
+const msg=t=>q('msg').textContent=t;
+const mkS=(a,id)=>q(id).innerHTML=a.map(([i,l,mn,mx,v])=>`<div class="sl"><span>${l}</span><input id="${i}" type="range" min="${mn}" max="${mx}" value="${v}"></div>`).join('');
+mkS([['b','Яркость',60,150,100],['k','Контраст',60,150,100],['s','Насыщенность',0,200,100],['r','Резкость',0,100,0]],'enh');
+mkS([['ps','Размер',10,100,40],['pa','Прозрачность',10,100,100],['px','Влево / вправо',0,100,50],['py','Вверх / вниз',0,100,80]],'phs');
+
+function spr(soft){const s=document.createElement('canvas');s.width=s.height=64;const x=s.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,soft?'rgba(255,255,255,.5)':'rgba(255,255,255,1)');g.addColorStop(soft?.6:.4,soft?'rgba(255,255,255,.25)':'rgba(255,255,255,.85)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,64);return s}
+const SN=spr(0),SB=spr(1);
+function seed(){const n=Math.round(q('am').value*2.5);P=Array.from({length:n},(_,i)=>{const z=Math.pow(Math.random(),1.3);return{x:Math.random()*W,y:Math.random()*H,z,gy:H*(.8+.19*z),r:1.5+Math.random()*3.5,s:.75+Math.random()*.5,p:Math.random()*6.3,fr:.0006+Math.random()*.0012,sw:.3+Math.random()*.9,rot:Math.random()*6.3,rs:(Math.random()-.5)*.04,a:Math.random()*6.3,c:i%4}});S=[]}
+function cover(m,mw,mh){const r=Math.max(W/mw,H/mh),w=mw*r,h=mh*r;c.drawImage(m,(W-w)/2,(H-h)/2,w,h)}
+
+function frame(t){
+  const dt=Math.min((t-lt)/16.67||1,3),sz=q('sz').value/100,sp=q('sp').value/100,wind=q('wd').value/100*3+Math.sin(t/2600)*.5+Math.sin(t/1100)*.25,im=imgs[fx];lt=t;
+  const sh=+q('r').value/100;
+  c.clearRect(0,0,W,H);
+  let f=`brightness(${q('b').value}%) contrast(${q('k').value}%) saturate(${q('s').value}%)`;
+  if(sh>0){q('km').setAttribute('kernelMatrix',`0 ${-sh} 0 ${-sh} ${1+4*sh} ${-sh} 0 ${-sh} 0`);f+=' url(#sh)'}
+  c.filter=f;
+  if(base==='v'&&V.videoWidth)cover(V,V.videoWidth,V.videoHeight);
+  else if(base==='i'&&bm)cover(bm,bm.width,bm.height);
+  else{const g=c.createLinearGradient(0,0,0,H);g.addColorStop(0,'#0b1226');g.addColorStop(1,'#4a2a6b');c.fillStyle=g;c.fillRect(0,0,W,H)}
+  c.filter='none';
+  if(ph){const s=q('ps').value/100,w=W*s,h=w*ph.height/ph.width;c.globalAlpha=q('pa').value/100;c.drawImage(ph,(W-w)*q('px').value/100,(H-h)*q('py').value/100,w,h);c.globalAlpha=1}
+  if(fx==='snow'){
+    for(const f of P){
+      const z=f.z;
+      f.y+=(.9+z*2.4)*f.s*sp*dt;
+      f.p+=f.fr*16.67*sp*dt;
+      f.x+=(Math.sin(f.p)*f.sw*(.5+z)+wind*(.35+.8*z))*sp*dt;
+      f.rot+=f.rs*sp*dt;
+      if(f.y>H+40){f.y=-40;f.x=Math.random()*W}
+      if(f.x>W+40)f.x=-40;else if(f.x<-40)f.x=W+40;
+      if(im){const w=46*sz*(.3+.9*z),h=w*im.height/im.width;c.globalAlpha=.35+.65*z;c.save();c.translate(f.x,f.y);c.rotate(f.rot);c.drawImage(im,-w/2,-h/2,w,h);c.restore()}
+      else{const R=(3+8*z)*sz;if(z>.9){const B=R*2.4;c.globalAlpha=.7;c.drawImage(SB,f.x-B,f.y-B,2*B,2*B)}else{c.globalAlpha=.4+.6*z;c.drawImage(SN,f.x-R,f.y-R,2*R,2*R)}}
+    }
+    c.globalAlpha=1;
+  }else if(fx==='rain'){
+    c.fillStyle='rgba(90,110,150,.10)';c.fillRect(0,0,W,H);
+    const pa=[new Path2D(),new Path2D(),new Path2D()];
+    for(const f of P){
+      const z=f.z,vy=(20+z*30)*f.s*sp,vx=wind*5*(.6+.6*z)*sp;
+      f.x+=vx*dt;f.y+=vy*dt;
+      if(f.y>H+60){f.y=-60-Math.random()*200;f.x=Math.random()*(W+240)-120}
+      if(im){const w=40*sz*(.3+.9*z),h=w*im.height/im.width;c.globalAlpha=.35+.65*z;c.save();c.translate(f.x,f.y);c.rotate(-Math.atan2(vx,vy));c.drawImage(im,-w/2,-h/2,w,h);c.restore()}
+      else{const p=pa[z<.33?0:z<.66?1:2];p.moveTo(f.x-vx*1.3,f.y-vy*1.3);p.lineTo(f.x,f.y)}
+    }
+    c.globalAlpha=1;
+    if(!im){
+      c.lineCap='round';
+      [[.9,.18],[1.4,.3],[2.2,.5]].forEach(([w,a],i)=>{c.lineWidth=w*sz;c.strokeStyle=`rgba(200,215,245,${a})`;c.stroke(pa[i])});
+    }
+  }
+  requestAnimationFrame(frame);
+}
+seed();requestAnimationFrame(frame);
+
+q('src').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;cur=f;V.dataset.fb='';msg('');
+  if(f.type.startsWith('image')){bm=await createImageBitmap(f);base='i';V.pause()}
+  else{V.src=URL.createObjectURL(f);base='v';V.play().catch(()=>{})}
+};
+V.onerror=()=>{
+  if(cur&&!V.dataset.fb){V.dataset.fb=1;const r=new FileReader();r.onload=()=>{V.src=r.result;V.play().catch(()=>{})};r.readAsDataURL(cur)}
+  else msg('Не получилось открыть это видео. Попробуй другое.');
+};
+q('ph').onchange=async e=>{const f=e.target.files[0];if(f)ph=await createImageBitmap(f)};
+q('phx').onclick=()=>{ph=null};
+document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{fx=b.dataset.f;document.querySelectorAll('[data-f]').forEach(x=>x.classList.toggle('on',x===b));q('pimg').hidden=!(fx==='snow'||fx==='rain');q('pil').textContent=fx==='rain'?'Своя картинка вместо капель':'Своя картинка вместо снежинок';seed()});
+q('am').oninput=seed;
+q('sp').oninput=()=>{q('spv').textContent=(q('sp').value/100)+'x'};
+q('pi').onchange=async e=>{const f=e.target.files[0];if(f&&(fx==='snow'||fx==='rain'))imgs[fx]=await createImageBitmap(f)};
+q('pix').onclick=()=>{imgs[fx]=null};
+
+function rec(sec){
+  if(!window.MediaRecorder){msg('Здесь нельзя записывать видео. Открой страницу в Chrome.');return}
+  const mt=['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+  if(!mt){msg('Здесь нельзя записывать видео. Открой страницу в Chrome.');return}
+  const r=new MediaRecorder(cv.captureStream(30),{mimeType:mt,videoBitsPerSecond:8e6}),ch=[];
+  let n=sec;q('r10').disabled=q('r20').disabled=true;q('sv').hidden=true;
+  if(base==='v')V.currentTime=0;
+  msg('Идёт запись: осталось '+n+' с');
+  const iv=setInterval(()=>msg('Идёт запись: осталось '+(--n)+' с'),1000);
+  r.ondataavailable=e=>e.data.size&&ch.push(e.data);
+  r.onstop=()=>{
+    clearInterval(iv);blob=new Blob(ch,{type:mt});ext=mt.includes('mp4')?'mp4':'webm';
+    const o=q('out');o.hidden=false;o.src=URL.createObjectURL(blob);o.play().catch(()=>{});
+    q('sv').hidden=false;q('r10').disabled=q('r20').disabled=false;msg('Готово. Посмотри и нажми «Сохранить».');
+  };
+  r.start();setTimeout(()=>r.stop(),sec*1000);
+}
+q('r10').onclick=()=>rec(10);q('r20').onclick=()=>rec(20);
+q('out').onerror=()=>{q('out').hidden=true};
+q('fr').onclick=()=>{
+  if(!dl){msg('Здесь сохранить не получится. Открой эту страницу в Chrome на телефоне и сохрани там.');return}
+  cv.toBlob(async b=>{
+    try{await dl.save({filename:'wallpaper.png',data:b});msg('Кадр сохранён. Открой его в Галерее и выбери «Установить как обои».')}
+    catch(e){msg(e.code==='declined'?'Сохранение отменено.':e.code==='host_unavailable'?'В приложении Claude сохранить нельзя. Открой эту страницу в Chrome и сохрани там.':'Не получилось сохранить ('+(e.code||'ошибка')+').')}
+  },'image/png');
+};
+
+dl={save:async({filename,data})=>{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);return{status:'saved'}}};
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+q('sv').onclick=async()=>{
+  if(!dl){msg('Здесь сохранить не получится. Открой эту страницу в Chrome на телефоне и сохрани там.');return}
+  try{await dl.save({filename:'wallpaper.'+ext,data:blob});msg('Файл сохранён.')}
+  catch(e){msg(e.code==='declined'?'Сохранение отменено.':e.code==='host_unavailable'?'В приложении Claude сохранить нельзя. Открой эту страницу в Chrome и нажми «Сохранить» там.':'Не получилось сохранить ('+(e.code||'ошибка')+').')}
+};
+</script>
+</body>
+</html>
